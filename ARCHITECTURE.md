@@ -38,11 +38,12 @@ Room, файл `remotepad.db`, версія 2. Схема кожної верс�
 ## Сервер (`pc-server`)
 
 ```text
-auth/    PinAuthenticator (порівняння за сталий час), SessionRegistry (UUID-токени, ліміт пристроїв)
-input/   InputDevice, AwtRobotInputDevice, CursorSmoother (EMA зі збереженням дробового залишку)
-net/     ControlServer (Ktor), PacketHandler (логіка без мережі), DiscoveryResponder (UDP)
+auth/      PinAuthenticator (порівняння за сталий час), SessionRegistry (UUID-токени, ліміт пристроїв)
+db/        ServerDatabase (SQLite + Exposed ORM, таблиці host_settings, trusted_devices, device_sessions, auth_audit_log)
+input/     InputDevice, AwtRobotInputDevice, CursorSmoother (EMA зі збереженням дробового залишку)
+net/       ControlServer (Ktor), PacketHandler (логіка без мережі), DiscoveryResponder (UDP)
 discovery/ MdnsAdvertiser (JmDNS)
-push/    PushNotifier, FcmPushNotifier (Firebase Admin SDK), NoopPushNotifier
+push/      PushNotifier, FcmPushNotifier (Firebase Admin SDK), NoopPushNotifier
 ```
 
 `PacketHandler` не знає про мережу і Robot, тому перевіряється тестами з `FakeInputDevice`.

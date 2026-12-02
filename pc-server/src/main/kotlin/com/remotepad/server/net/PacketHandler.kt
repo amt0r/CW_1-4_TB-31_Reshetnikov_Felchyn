@@ -6,6 +6,8 @@ import com.remotepad.protocol.InputEventPacket
 import com.remotepad.protocol.PacketCodec
 import com.remotepad.server.auth.PinAuthenticator
 import com.remotepad.server.auth.SessionRegistry
+import com.remotepad.server.db.NoopSessionStore
+import com.remotepad.server.db.SessionStore
 import com.remotepad.server.input.CursorSmoother
 import com.remotepad.server.input.InputDevice
 import com.remotepad.server.push.NoopPushNotifier
@@ -33,7 +35,8 @@ class PacketHandler(
     private val screenWidth: Int,
     private val screenHeight: Int,
     private val maxPinAttempts: Int = 5,
-    private val notifier: PushNotifier = NoopPushNotifier
+    private val notifier: PushNotifier = NoopPushNotifier,
+    private val sessionStore: SessionStore = NoopSessionStore
 ) {
     @Volatile private var stopping = false
 
@@ -61,9 +64,18 @@ class PacketHandler(
     }
 
     fun onDisconnect(state: ConnectionState) {
-        val info = state.token?.let(sessions::close)
+        val token = state.token
+        val info = token?.let(sessions::close)
         state.token = null
         smoother.reset()
+        if (token != null) {
+            val reason = when {
+                stopping -> "SERVER_STOPPED"
+                state.closedByClient -> "CLIENT_DISCONNECT"
+                else -> "CONNECTION_LOST"
+            }
+            sessionStore.recordSessionClosed(token, reason)
+        }
         val pushToken = info?.pushToken ?: return
         if (state.closedByClient || stopping) return
         notifier.connectionLost(pushToken, hostName)
@@ -80,19 +92,29 @@ class PacketHandler(
     private fun authenticate(packet: InputEventPacket, state: ConnectionState): InputEventPacket {
         val request = runCatching { PacketCodec.decodeAuthRequest(packet.text.orEmpty()) }.getOrNull()
         val response = when {
-            request == null -> AuthResponse(isSuccess = false, errorMessage = "Некоректний запит авторизації")
-            isBlocked(state) -> AuthResponse(isSuccess = false, errorMessage = "Забагато спроб, перепідключіться")
+            request == null -> {
+                sessionStore.recordAuthAttempt("unknown", "unknown", isSuccess = false, failureReason = "Некоректний запит авторизації")
+                AuthResponse(isSuccess = false, errorMessage = "Некоректний запит авторизації")
+            }
+            isBlocked(state) -> {
+                sessionStore.recordAuthAttempt(request.deviceName, request.clientIp, isSuccess = false, failureReason = "Забагато спроб")
+                AuthResponse(isSuccess = false, errorMessage = "Забагато спроб, перепідключіться")
+            }
             !authenticator.verify(request.pinCode) -> {
                 state.failedAttempts++
+                sessionStore.recordAuthAttempt(request.deviceName, request.clientIp, isSuccess = false, failureReason = "Невірний PIN-код")
                 AuthResponse(isSuccess = false, errorMessage = "Невірний PIN-код")
             }
             else -> {
                 val token = sessions.open(request.deviceName, request.pushToken)
                 if (token == null) {
+                    sessionStore.recordAuthAttempt(request.deviceName, request.clientIp, isSuccess = false, failureReason = "Ліміт пристроїв")
                     AuthResponse(isSuccess = false, errorMessage = "Досягнуто ліміту підключених пристроїв")
                 } else {
                     state.token = token
                     smoother.reset()
+                    sessionStore.recordAuthAttempt(request.deviceName, request.clientIp, isSuccess = true)
+                    sessionStore.recordSessionOpened(token, request.deviceName, request.clientIp, request.pushToken)
                     AuthResponse(
                         isSuccess = true,
                         sessionToken = token,

@@ -3,6 +3,8 @@ package com.remotepad.server
 import com.remotepad.protocol.ProtocolConstants
 import com.remotepad.server.auth.PinAuthenticator
 import com.remotepad.server.auth.SessionRegistry
+import com.remotepad.server.db.HostSettings
+import com.remotepad.server.db.ServerDatabase
 import com.remotepad.server.discovery.MdnsAdvertiser
 import com.remotepad.server.input.AwtRobotInputDevice
 import com.remotepad.server.input.CursorSmoother
@@ -24,16 +26,20 @@ fun main(args: Array<String>) {
     val hostName = InetAddress.getLocalHost().hostName
     val screen = Toolkit.getDefaultToolkit().screenSize
     val notifier = FcmPushNotifier.fromEnvironment()
+    val dbFile = ServerDatabase.defaultFile()
+    val db = ServerDatabase.open(dbFile)
+    val settings = db.loadOrCreateSettings(HostSettings(hostName = hostName, port = port))
 
     val handler = PacketHandler(
         authenticator = authenticator,
-        sessions = SessionRegistry(),
+        sessions = SessionRegistry(maxSessions = settings.maxSessions),
         input = AwtRobotInputDevice(),
-        smoother = CursorSmoother(),
+        smoother = CursorSmoother(alpha = settings.cursorAlpha, sensitivity = settings.cursorSensitivity),
         hostName = hostName,
         screenWidth = screen.width,
         screenHeight = screen.height,
-        notifier = notifier
+        notifier = notifier,
+        sessionStore = db
     )
     val addresses = lanAddresses()
 
@@ -41,6 +47,7 @@ fun main(args: Array<String>) {
     println("Хост: $hostName, екран ${screen.width}x${screen.height}")
     println("Адреси в локальній мережі: ${addresses.joinToString { it.hostAddress }}")
     println("Порт: $port, PIN: ${authenticator.pin}")
+    println("База даних: ${dbFile.absolutePath}")
     println("Push-сповіщення: ${if (notifier.isEnabled) "увімкнено" else "вимкнено (немає ключа Firebase)"}")
 
     DiscoveryResponder(port, hostName).start()
@@ -50,6 +57,8 @@ fun main(args: Array<String>) {
     // Ctrl+C або вимкнення ПК: спершу сповіщаю телефони, потім знімаю оголошення mDNS
     Runtime.getRuntime().addShutdownHook(Thread {
         handler.onServerStopping()
+        db.closeAllActiveSessions("SERVER_STOPPED")
+        db.close()
         mdns?.close()
         server.stop()
     })

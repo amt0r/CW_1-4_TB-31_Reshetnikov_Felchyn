@@ -1,0 +1,59 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam componentStyle rectangle
+skinparam roundCorner 6
+
+node "Смартфон (Android)" as Client
+node "Локальна мережа (Wi-Fi)" as LAN
+
+package "pc-server (Модульний моноліт, JVM 17)" {
+  package "net/" {
+    [ControlServer\n(Ktor + Netty WebSocket)] as WS
+    [DiscoveryResponder\n(UDP :8080)] as UDP
+    [PacketHandler] as Handler
+  }
+  package "auth/" {
+    [PinAuthenticator\n(MessageDigest.isEqual)] as Pin
+    [SessionRegistry\n(ConcurrentHashMap, UUID)] as Sess
+  }
+  package "db/" {
+    [ServerDatabase\n(Exposed ORM + Dispatchers.IO)] as DB
+  }
+  package "input/" {
+    [CursorSmoother (EMA)] as Smoother
+    [AwtRobotInputDevice\n(java.awt.Robot)] as Robot
+  }
+  package "discovery/" {
+    [MdnsAdvertiser\n(JmDNS _remotepad._tcp)] as Mdns
+  }
+  package "push/" {
+    [FcmPushNotifier\n(Firebase Admin SDK)] as Fcm
+  }
+  [shared-protocol\n(PacketCodec, InputEventPacket)] as Proto
+}
+
+database "SQLite\n(remotepad-server.db)" as SQLite
+cloud "Firebase Cloud Messaging\n(HTTP v1 API)" as Firebase
+[Ядро ОС ПК\n(HID / Clipboard)] as OS
+
+Client <--> LAN
+LAN <--> WS : ws://IP:8080/control
+LAN <--> UDP : REMOTEPAD_DISCOVER
+LAN <--> Mdns : mDNS Multicast
+
+WS --> Handler
+WS ..> Proto
+Handler --> Pin
+Handler --> Sess
+Handler --> Smoother
+Handler --> Robot
+Handler --> Fcm : на подію розриву
+Handler --> DB : асинхронно (Dispatchers.IO)
+
+DB --> SQLite : JDBC / WAL
+Fcm --> Firebase : HTTPS
+Robot --> OS : AWT Robot
+@enduml

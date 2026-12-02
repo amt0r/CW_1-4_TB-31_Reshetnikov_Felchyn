@@ -19,6 +19,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.jmdns)
     implementation(libs.firebase.admin)
+    implementation(libs.exposed.core)
+    implementation(libs.exposed.jdbc)
+    implementation(libs.sqlite.jdbc)
     runtimeOnly(libs.slf4j.simple)
 
     testImplementation(libs.kotlin.test)

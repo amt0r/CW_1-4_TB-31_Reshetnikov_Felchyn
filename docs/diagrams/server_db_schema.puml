@@ -1,0 +1,64 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam roundCorner 6
+hide circle
+
+rectangle "SQLite + Exposed ORM (remotepad-server.db)" {
+  entity "HostSettingsTable\nтаблиця host_settings" as Settings {
+    * id : Int <<PK>>
+    --
+    * host_name : String
+    * port : Int
+    * max_sessions : Int
+    * cursor_alpha : Float
+    * cursor_sensitivity : Float
+    * updated_at : Long
+  }
+
+  entity "TrustedDevicesTable\nтаблиця trusted_devices" as Devices {
+    * id : Long <<PK, AI>>
+    --
+    * device_name : String <<UQ>>
+    push_token : String
+    * first_seen_at : Long
+    * last_seen_at : Long <<IDX>>
+    * is_blocked : Boolean
+    --
+    uq_trusted_devices_name(device_name)
+    idx_trusted_devices_last_seen(last_seen_at)
+  }
+
+  entity "DeviceSessionsTable\nтаблиця device_sessions" as Sessions {
+    * session_token : String <<PK>>
+    --
+    * device_id : Long <<FK, IDX>>
+    * remote_address : String
+    * auth_time : Long <<IDX>>
+    closed_at : Long
+    * is_active : Boolean <<IDX>>
+    disconnect_reason : String
+    --
+    idx_device_sessions_device_id(device_id)
+    idx_device_sessions_active_time(is_active, auth_time)
+  }
+
+  entity "AuthAuditLogTable\nтаблиця auth_audit_log" as Audit {
+    * id : Long <<PK, AI>>
+    --
+    * device_name : String <<IDX>>
+    * remote_address : String
+    * is_success : Boolean <<IDX>>
+    failure_reason : String
+    * created_at : Long <<IDX>>
+    --
+    idx_auth_audit_created(created_at)
+    idx_auth_audit_device_success(device_name, is_success)
+  }
+}
+
+Devices ||--o{ Sessions : "1 : *  (ON DELETE CASCADE)"
+Devices ..o{ Audit : "аудит за device_name"
+@enduml
